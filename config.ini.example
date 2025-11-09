@@ -1,0 +1,34 @@
+[API]
+# Pixabay API Key (無料で取得可能: https://pixabay.com/api/docs/)
+PIXABAY_API_KEY = your_pixabay_api_key_here
+
+# Unsplash API Key (オプション: https://unsplash.com/developers)
+# UNSPLASH_ACCESS_KEY = your_unsplash_access_key_here
+
+# Pexels API Key (オプション: https://www.pexels.com/api/)
+# PEXELS_API_KEY = your_pexels_api_key_here
+
+[SETTINGS]
+# データディレクトリのパス
+DATA_DIR = data
+
+# 画像保存ディレクトリ
+IMAGES_DIR = data/images
+
+# サムネイル保存ディレクトリ
+THUMBNAILS_DIR = data/thumbnails
+
+# メタデータファイル
+METADATA_FILE = data/metadata.json
+
+# サムネイルのサイズ（ピクセル）
+THUMBNAIL_SIZE = 300
+
+# デフォルトのダウンロード枚数
+DEFAULT_DOWNLOAD_COUNT = 20
+
+# Flaskのポート
+FLASK_PORT = 5000
+
+# Flaskのホスト
+FLASK_HOST = 127.0.0.1

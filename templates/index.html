@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>漫画参考資料管理ツール</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>漫画参考資料管理ツール</h1>
+            <div class="header-stats">
+                <span id="total-images">画像: 0</span>
+                <span id="total-tags">タグ: 0</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- ダウンロードセクション -->
+        <section class="download-section">
+            <h2>画像をダウンロード</h2>
+            <div class="download-form">
+                <input type="text" id="download-keyword" placeholder="検索キーワード（例: サムライ）" />
+                <input type="text" id="download-tags" placeholder="タグ（カンマ区切り、例: キャラ,戦士）" />
+                <input type="number" id="download-count" value="20" min="1" max="100" />
+                <select id="download-lang">
+                    <option value="ja">日本語</option>
+                    <option value="en">英語</option>
+                </select>
+                <button id="download-btn" onclick="downloadImages()">ダウンロード</button>
+            </div>
+            <div id="download-status" class="status-message"></div>
+        </section>
+
+        <!-- 検索・フィルターセクション -->
+        <section class="search-section">
+            <h2>検索・フィルター</h2>
+            <div class="search-form">
+                <div class="search-row">
+                    <input type="text" id="search-keyword" placeholder="キーワードで検索" />
+                    <button onclick="searchByKeyword()">検索</button>
+                </div>
+                <div class="search-row">
+                    <div id="tag-filter" class="tag-filter">
+                        <!-- タグがここに動的に追加されます -->
+                    </div>
+                    <select id="search-mode">
+                        <option value="AND">AND検索</option>
+                        <option value="OR">OR検索</option>
+                    </select>
+                    <button onclick="searchByTags()">タグで検索</button>
+                    <button onclick="clearFilters()">クリア</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 画像グリッド -->
+        <section class="gallery-section">
+            <h2>画像一覧 <span id="image-count">(0件)</span></h2>
+            <div id="image-grid" class="image-grid">
+                <!-- 画像がここに動的に追加されます -->
+            </div>
+        </section>
+    </main>
+
+    <!-- 画像詳細モーダル -->
+    <div id="image-modal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal()">&times;</span>
+            <div class="modal-body">
+                <div class="modal-image">
+                    <img id="modal-img" src="" alt="" />
+                </div>
+                <div class="modal-info">
+                    <h3 id="modal-filename"></h3>
+                    <p><strong>サイズ:</strong> <span id="modal-size"></span></p>
+                    <p><strong>検索ワード:</strong> <span id="modal-keyword"></span></p>
+                    <p><strong>追加日時:</strong> <span id="modal-date"></span></p>
+                    <p><strong>タグ:</strong></p>
+                    <div id="modal-tags" class="modal-tags"></div>
+                    <div class="tag-editor">
+                        <input type="text" id="new-tags" placeholder="新しいタグ（カンマ区切り）" />
+                        <button onclick="addTags()">タグを追加</button>
+                    </div>
+                    <div class="modal-actions">
+                        <a id="modal-download" href="" download>ダウンロード</a>
+                        <button class="delete-btn" onclick="deleteImage()">削除</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentImage = null;
+        let selectedTags = new Set();
+        let allTags = [];
+
+        // 初期化
+        window.onload = function() {
+            loadStats();
+            loadTags();
+            loadImages();
+        };
+
+        // 統計情報を読み込み
+        async function loadStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const stats = await response.json();
+                document.getElementById('total-images').textContent = `画像: ${stats.total_images}`;
+                document.getElementById('total-tags').textContent = `タグ: ${stats.total_tags}`;
+            } catch (error) {
+                console.error('統計情報の読み込みエラー:', error);
+            }
+        }
+
+        // タグ一覧を読み込み
+        async function loadTags() {
+            try {
+                const response = await fetch('/api/tags');
+                allTags = await response.json();
+                renderTagFilter();
+            } catch (error) {
+                console.error('タグの読み込みエラー:', error);
+            }
+        }
+
+        // タグフィルターを描画
+        function renderTagFilter() {
+            const container = document.getElementById('tag-filter');
+            container.innerHTML = '';
+
+            allTags.forEach(tag => {
+                const tagElement = document.createElement('span');
+                tagElement.className = 'tag-item';
+                tagElement.textContent = tag;
+                tagElement.onclick = () => toggleTag(tag, tagElement);
+                container.appendChild(tagElement);
+            });
+        }
+
+        // タグの選択/解除
+        function toggleTag(tag, element) {
+            if (selectedTags.has(tag)) {
+                selectedTags.delete(tag);
+                element.classList.remove('selected');
+            } else {
+                selectedTags.add(tag);
+                element.classList.add('selected');
+            }
+        }
+
+        // 画像一覧を読み込み
+        async function loadImages(params = {}) {
+            try {
+                const queryParams = new URLSearchParams(params);
+                const response = await fetch(`/api/images?${queryParams}`);
+                const images = await response.json();
+                renderImages(images);
+            } catch (error) {
+                console.error('画像の読み込みエラー:', error);
+            }
+        }
+
+        // 画像を描画
+        function renderImages(images) {
+            const grid = document.getElementById('image-grid');
+            const count = document.getElementById('image-count');
+
+            count.textContent = `(${images.length}件)`;
+            grid.innerHTML = '';
+
+            images.forEach(img => {
+                const card = document.createElement('div');
+                card.className = 'image-card';
+                card.onclick = () => openModal(img);
+
+                const thumbnail = document.createElement('img');
+                thumbnail.src = `/thumbnails/${img.filename}`;
+                thumbnail.alt = img.filename;
+                thumbnail.loading = 'lazy';
+
+                const info = document.createElement('div');
+                info.className = 'image-info';
+
+                const tags = document.createElement('div');
+                tags.className = 'image-tags';
+                img.tags.forEach(tag => {
+                    const tagSpan = document.createElement('span');
+                    tagSpan.className = 'tag';
+                    tagSpan.textContent = tag;
+                    tags.appendChild(tagSpan);
+                });
+
+                info.appendChild(tags);
+                card.appendChild(thumbnail);
+                card.appendChild(info);
+                grid.appendChild(card);
+            });
+        }
+
+        // キーワード検索
+        function searchByKeyword() {
+            const keyword = document.getElementById('search-keyword').value;
+            loadImages({ keyword });
+        }
+
+        // タグ検索
+        function searchByTags() {
+            if (selectedTags.size === 0) {
+                alert('タグを選択してください');
+                return;
+            }
+
+            const mode = document.getElementById('search-mode').value;
+            const tags = Array.from(selectedTags).join(',');
+            loadImages({ tags, mode });
+        }
+
+        // フィルタークリア
+        function clearFilters() {
+            selectedTags.clear();
+            document.getElementById('search-keyword').value = '';
+            document.querySelectorAll('.tag-item').forEach(el => el.classList.remove('selected'));
+            loadImages();
+        }
+
+        // 画像ダウンロード
+        async function downloadImages() {
+            const keyword = document.getElementById('download-keyword').value;
+            const tagsInput = document.getElementById('download-tags').value;
+            const count = parseInt(document.getElementById('download-count').value);
+            const lang = document.getElementById('download-lang').value;
+
+            if (!keyword) {
+                alert('検索キーワードを入力してください');
+                return;
+            }
+
+            const tags = tagsInput ? tagsInput.split(',').map(t => t.trim()) : [];
+
+            const btn = document.getElementById('download-btn');
+            const status = document.getElementById('download-status');
+
+            btn.disabled = true;
+            btn.textContent = 'ダウンロード中...';
+            status.textContent = '';
+
+            try {
+                const response = await fetch('/api/download', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ keyword, tags, count, lang })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    status.className = 'status-message success';
+                    status.textContent = `成功: ${result.count} 件の画像をダウンロードしました`;
+                    loadStats();
+                    loadTags();
+                    loadImages();
+                } else {
+                    status.className = 'status-message error';
+                    status.textContent = `エラー: ${result.error || '不明なエラー'}`;
+                }
+            } catch (error) {
+                status.className = 'status-message error';
+                status.textContent = `エラー: ${error.message}`;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'ダウンロード';
+            }
+        }
+
+        // モーダルを開く
+        function openModal(img) {
+            currentImage = img;
+            const modal = document.getElementById('image-modal');
+
+            document.getElementById('modal-img').src = `/images/${img.filename}`;
+            document.getElementById('modal-filename').textContent = img.filename;
+            document.getElementById('modal-size').textContent = img.image_size ?
+                `${img.image_size[0]} × ${img.image_size[1]}` : 'N/A';
+            document.getElementById('modal-keyword').textContent = img.search_keyword || 'N/A';
+            document.getElementById('modal-date').textContent = new Date(img.added_date).toLocaleString('ja-JP');
+            document.getElementById('modal-download').href = `/images/${img.filename}`;
+
+            const tagsContainer = document.getElementById('modal-tags');
+            tagsContainer.innerHTML = '';
+            img.tags.forEach(tag => {
+                const tagSpan = document.createElement('span');
+                tagSpan.className = 'tag';
+                tagSpan.innerHTML = `${tag} <span class="remove-tag" onclick="removeTag('${tag}')">×</span>`;
+                tagsContainer.appendChild(tagSpan);
+            });
+
+            modal.style.display = 'block';
+        }
+
+        // モーダルを閉じる
+        function closeModal() {
+            document.getElementById('image-modal').style.display = 'none';
+            currentImage = null;
+        }
+
+        // タグを追加
+        async function addTags() {
+            const newTagsInput = document.getElementById('new-tags').value;
+            if (!newTagsInput || !currentImage) return;
+
+            const tags = newTagsInput.split(',').map(t => t.trim()).filter(t => t);
+
+            try {
+                const response = await fetch(`/api/image/${currentImage.filename}/tags`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tags, action: 'add' })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    document.getElementById('new-tags').value = '';
+                    // 画像データを更新
+                    currentImage.tags = [...currentImage.tags, ...tags];
+                    openModal(currentImage); // モーダルを再描画
+                    loadTags(); // タグ一覧を更新
+                    loadImages(); // 画像一覧を更新
+                }
+            } catch (error) {
+                console.error('タグの追加エラー:', error);
+            }
+        }
+
+        // タグを削除
+        async function removeTag(tag) {
+            if (!currentImage) return;
+
+            try {
+                const response = await fetch(`/api/image/${currentImage.filename}/tags`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tags: [tag], action: 'remove' })
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    currentImage.tags = currentImage.tags.filter(t => t !== tag);
+                    openModal(currentImage);
+                    loadImages();
+                }
+            } catch (error) {
+                console.error('タグの削除エラー:', error);
+            }
+        }
+
+        // 画像を削除
+        async function deleteImage() {
+            if (!currentImage || !confirm('本当に削除しますか?')) return;
+
+            try {
+                const response = await fetch(`/api/image/${currentImage.filename}`, {
+                    method: 'DELETE'
+                });
+
+                const result = await response.json();
+                if (result.success) {
+                    closeModal();
+                    loadStats();
+                    loadImages();
+                }
+            } catch (error) {
+                console.error('画像の削除エラー:', error);
+            }
+        }
+
+        // モーダル外クリックで閉じる
+        window.onclick = function(event) {
+            const modal = document.getElementById('image-modal');
+            if (event.target === modal) {
+                closeModal();
+            }
+        };
+    </script>
+</body>
+</html>
